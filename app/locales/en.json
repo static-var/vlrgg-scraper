@@ -50,5 +50,20 @@
   "region.Latin America Circuit": "Latin America Circuit",
   "region.Southeast Asia Circuit": "Southeast Asia Circuit",
   "region.Oceania Tour": "Oceania Tour",
-  "region.China Circuit": "China Circuit"
+  "region.China Circuit": "China Circuit",
+  "ask.unverified_result": "The requested data could not be verified.",
+  "ask.follow_roster": "Who is on the {name} roster?",
+  "ask.follow_schedule": "What is the next match for {name}?",
+  "ask.follow_results": "What are the latest results for {name}?",
+  "ask.follow_stats": "What are the player stats for {name}?",
+  "ask.world": "World",
+  "ask.matching_events": "All events matching ‘{event}’",
+  "ask.all_series": "All series",
+  "ask.rated_series_through": "Rated series through {date:%b %d, %Y}",
+  "ask.from": "From {date:%b %d, %Y}",
+  "ask.through": "Through {date:%b %d, %Y}",
+  "ask.by_agent": "By agent · All time",
+  "ask.by_map": "By map",
+  "ask.ranked_series": "Ranked series",
+  "ask.record": "Record"
 }

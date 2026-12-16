@@ -50,5 +50,20 @@
   "region.Latin America Circuit": "Circuit Amérique latine",
   "region.Southeast Asia Circuit": "Circuit Asie du Sud-Est",
   "region.Oceania Tour": "Tour Océanie",
-  "region.China Circuit": "Circuit Chine"
+  "region.China Circuit": "Circuit Chine",
+  "ask.unverified_result": "Les données demandées n’ont pas pu être vérifiées.",
+  "ask.follow_roster": "Qui fait partie de l’effectif de {name} ?",
+  "ask.follow_schedule": "Quel est le prochain match de {name} ?",
+  "ask.follow_results": "Quels sont les derniers résultats de {name} ?",
+  "ask.follow_stats": "Quelles sont les statistiques des joueurs pour {name} ?",
+  "ask.world": "Monde",
+  "ask.matching_events": "Tous les événements correspondant à « {event} »",
+  "ask.all_series": "Toutes les séries",
+  "ask.rated_series_through": "Séries classées jusqu’au {date:%d/%m/%Y}",
+  "ask.from": "À partir du {date:%d/%m/%Y}",
+  "ask.through": "Jusqu’au {date:%d/%m/%Y}",
+  "ask.by_agent": "Par agent · Toutes périodes",
+  "ask.by_map": "Par carte",
+  "ask.ranked_series": "Séries classées",
+  "ask.record": "Bilan"
 }

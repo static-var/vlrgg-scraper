@@ -39,6 +39,7 @@ class AskCase:
     asserts: tuple[str, ...] = ()
     must_not: tuple[str, ...] = ()
     calls: tuple[str, ...] = ()
+    cards: tuple[str, ...] = ()
     no_tools: bool = False
     evidence: tuple[Evidence, ...] = ()
     tool_outputs: dict = field(default_factory=dict)
@@ -85,6 +86,7 @@ CASES = [
     # --- schedule and roster: only the team page has these ---
     AskCase(
         id="next_match",
+        cards=("match",),
         query="when does 100T play next",
         kind="schedule",
         protects="a team's upcoming match is read from its page, not guessed from past results",
@@ -96,6 +98,7 @@ CASES = [
     ),
     AskCase(
         id="prx_roster",
+        cards=("roster",),
         query="who is on Paper Rex's roster right now",
         kind="roster",
         protects="the current roster comes from the team page, not from the model's memory of an old lineup",
@@ -122,6 +125,7 @@ CASES = [
     ),
     AskCase(
         id="nrg_last_match",
+        cards=("match",),
         query="what was NRG's last match result",
         kind="last result",
         protects="the newest series is reported with the score read from the team's side",
@@ -157,6 +161,7 @@ CASES = [
     # --- head-to-head ---
     AskCase(
         id="prx_vs_vit",
+        cards=("head_to_head",),
         query="how many times have PRX faced Team Vitality",
         kind="head-to-head",
         protects="a head-to-head count comes from the complete tally, not from a page of recent matches",
@@ -297,6 +302,7 @@ CASES = [
     ),
     AskCase(
         id="champions_2026_winner",
+        cards=("match",),
         query="who won Valorant Champions 2026 and who did they beat in the final",
         kind="event result",
         protects="a result after the model's training data comes from the tools",
@@ -412,6 +418,7 @@ CASES = [
     ),
     AskCase(
         id="map_top_kills",
+        cards=("player_stats",),
         query="who got the most kills on Abyss in the FNATIC vs LOUD semifinal at Red Bull Home Ground 2026",
         kind="match players",
         protects="a player's stat line on one map of a match can be found",
@@ -445,6 +452,7 @@ CASES = [
     ),
     AskCase(
         id="gf_lineup",
+        cards=("roster",),
         query="who played for LOUD in the Valorant Champions 2026 grand final",
         kind="roster history",
         protects="a past lineup comes from the match it played, not from today's roster",
@@ -457,6 +465,7 @@ CASES = [
     # --- rankings, prediction, standings ---
     AskCase(
         id="emea_top_rank",
+        cards=("rankings",),
         query="who is the top ranked team in EMEA right now",
         kind="rankings",
         protects="a regional ranking is filtered by region",
@@ -474,6 +483,7 @@ CASES = [
     ),
     AskCase(
         id="prx_rank",
+        cards=("team",),
         query="where is Paper Rex ranked in their region",
         kind="rankings",
         protects="one team's regional rank is read from its profile",
@@ -502,6 +512,7 @@ CASES = [
     ),
     AskCase(
         id="americas_points",
+        cards=("standings",),
         query="who leads the 2026 VCT Americas points standings",
         kind="standings",
         protects="a tie at the top is reported as a tie",
@@ -520,6 +531,7 @@ CASES = [
     # --- events, schedule, live, news ---
     AskCase(
         id="event_prize",
+        cards=("event",),
         query="what was the prize pool of Valorant Champions 2026 and how much did the winner take home",
         kind="event info",
         protects="prize money and placements come from the event page",
@@ -633,6 +645,7 @@ CASES = [
     ),
     AskCase(
         id="aspas_team",
+        cards=("player",),
         query="which team does aspas play for",
         kind="player info",
         protects="a transfer after the model's training data comes from the player's page",

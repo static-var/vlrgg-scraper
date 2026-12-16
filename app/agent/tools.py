@@ -5,7 +5,7 @@ models); `toolset` exposes them to the model.
 """
 
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -24,6 +24,7 @@ from app.services import (
     matches,
     news,
     player,
+    ranking_store,
     riot,
     search,
     standings,
@@ -36,7 +37,6 @@ MAX_TEAM_CANDIDATES = 8
 MAX_LISTED_SERIES = 50
 MAX_RECORD_EVENTS = 20
 MAX_EVENT_SERIES = 80
-MAX_RANKED_TEAMS = 50
 MAX_SCHEDULED_MATCHES = 40
 MAX_EVENT_UPCOMING = 30
 MAX_ARTICLE_CHARS = 6000
@@ -47,17 +47,17 @@ HISTORY_PAGE_SIZE = 50
 # Tools that load a live page; a question may call these only LLM_MAX_LIVE_TOOL_CALLS times.
 LIVE_TOOLS = frozenset(
     {
-        "get_team",
-        "search",
-        "get_player",
-        "player_tenure",
-        "get_standings",
-        "get_news",
-        "get_events",
-        "get_matches",
-        "match_players",
-        "get_event",
-        "get_schedule",
+        constants.AskTool.GET_TEAM,
+        constants.AskTool.SEARCH,
+        constants.AskTool.GET_PLAYER,
+        constants.AskTool.PLAYER_TENURE,
+        constants.AskTool.GET_STANDINGS,
+        constants.AskTool.GET_NEWS,
+        constants.AskTool.GET_EVENTS,
+        constants.AskTool.GET_MATCHES,
+        constants.AskTool.MATCH_PLAYERS,
+        constants.AskTool.GET_EVENT,
+        constants.AskTool.GET_SCHEDULE,
     }
 )
 
@@ -81,14 +81,17 @@ class EventTally(Tally):
     """A team's series record in one event."""
 
     event: str
+    event_id: str
 
 
 class TeamRecord(BaseModel):
     """A team's record over every selected series, with the newest of them listed."""
 
+    team: dict[str, str | None]
+    opponent: dict[str, str | None] | None = None
     series: Tally
-    # Every event the series came from, so a name matching several events is visible.
     events: list[EventTally]
+    events_truncated: bool
     maps: list[MapTally]
     matches: list[ledger_store.TeamSeries]
     matches_listed: int
@@ -159,17 +162,27 @@ async def _team_record(
     async with _ledger_session() as session:
         # A name or tag passed as an id would otherwise read as "never played".
         wanted = [team_id, *([criteria.opponent_id] if criteria.opponent_id else [])]
-        if unknown := sorted(set(wanted) - await ledger_store.known_teams(session, wanted)):
+        teams = {
+            item.id: {"id": item.id, "name": item.name, "tag": item.tag, "img": item.logo}
+            for item in (await ranking_store.teams_by_id(session, wanted)).values()
+        }
+        if unknown := sorted(set(wanted) - teams.keys()):
             return {"error": f"unknown team id {', '.join(unknown)}; resolve team names with find_team"}
         series = await ledger_store.team_series(session, team_id, criteria)
         maps = await ledger_store.team_maps(session, team_id, criteria)
     listed = series[: max(0, min(limit, MAX_LISTED_SERIES))]
+    by_event: dict[str, list[ledger_store.TeamSeries]] = defaultdict(list)
+    for row in series:
+        by_event[row.event_id].append(row)
     return TeamRecord(
+        team=teams[team_id],
+        opponent=teams.get(criteria.opponent_id) if criteria.opponent_id else None,
         series=_tally(series),
         events=[
-            EventTally(event=name, **_tally([row for row in series if row.event == name]).model_dump())
-            for name, _ in Counter(row.event for row in series).most_common(MAX_RECORD_EVENTS)
+            EventTally(event=rows[0].event, event_id=rows[0].event_id, **_tally(rows).model_dump())
+            for rows in sorted(by_event.values(), key=len, reverse=True)[:MAX_RECORD_EVENTS]
         ],
+        events_truncated=len(by_event) > MAX_RECORD_EVENTS,
         maps=[
             MapTally(map=name, **_tally([row for row in maps if row.name == name]).model_dump())
             for name, _ in Counter(row.name for row in maps).most_common()
@@ -180,11 +193,13 @@ async def _team_record(
 
 
 async def _event_matches(event: str, stage: str | None = None) -> EventMatches:
-    """List the completed series of the events whose name holds the given words, newest first."""
+    """List completed series by event words in order."""
     if not event.strip():
         return EventMatches(matches=[], truncated=False)
     async with _ledger_session() as session:
-        rows = await ledger_store.event_series(session, event, (stage or "").strip() or None, MAX_EVENT_SERIES + 1)
+        rows = await ledger_store.event_series(
+            session, event.strip(), (stage or "").strip() or None, MAX_EVENT_SERIES + 1
+        )
     return EventMatches(matches=rows[:MAX_EVENT_SERIES], truncated=len(rows) > MAX_EVENT_SERIES)
 
 
@@ -195,7 +210,7 @@ async def _get_rankings(region: str | None = None, team_id: str | None = None, l
             profile = await team_rankings.team_profile(session, team_id)
             return profile.model_dump(mode="json", exclude={"recent"})
         ranking = await team_rankings.rank_teams(
-            session, schemas.RankingQuery(region=region or None, limit=max(1, min(limit, MAX_RANKED_TEAMS)))
+            session, schemas.RankingQuery(region=region or None, limit=max(1, min(limit, constants.ASK_TABLE_LIMIT)))
         )
     return [
         {
@@ -203,6 +218,8 @@ async def _get_rankings(region: str | None = None, team_id: str | None = None, l
             "overall_rank": item.overall_rank,
             "team": item.team.name,
             "team_id": item.team.id,
+            "tag": item.team.tag,
+            "img": item.team.logo,
             "region": item.region,
             "rating": item.elo,
             "series_won": item.matches.wins,
@@ -220,7 +237,8 @@ async def _search(category: str, term: str):
 
 async def _get_team(id: str):
     """Team info, current roster, and upcoming matches by id; completed results come from `team_record`."""
-    return (await team.get_team_data(id, completed_pages=None)).model_dump(mode="json", exclude={"completed"})
+    data = await team.get_team_data(id, completed_pages=None)
+    return {"id": id, **data.model_dump(mode="json", exclude={"completed"})}
 
 
 async def _get_player(
@@ -252,7 +270,7 @@ async def _get_player(
         ),
         _MATCH_FILTERS,
     )
-    return data
+    return {"id": id, **data}
 
 
 async def _player_tenure(player_id: str, team_name: str):
@@ -347,8 +365,10 @@ async def _match_players(redis_client, match_id: str):
     """One match's per-map player stat lines, agents, map veto, and streams; also the live score of a running match."""
     data = await matches.cached_match_by_id(match_id, redis_client)
     return {
-        "teams": [{"name": side.name, "tag": side.tag, "score": side.score} for side in data.teams],
-        "event": data.event.model_dump(mode="json", include={"series", "stage", "date", "patch", "status"}),
+        "current_map": current.model_dump() if (current := data.current_map) else None,
+        "match_id": match_id,
+        "teams": [side.model_dump(mode="json") for side in data.teams],
+        "event": data.event.model_dump(mode="json", exclude={"status_label"}),
         "veto": [{"team": step.team, "action": step.action, "map": step.map} for step in data.veto],
         "streams": [stream.model_dump(mode="json") for stream in data.videos.streams],
         "maps": [
@@ -360,7 +380,7 @@ async def _match_players(redis_client, match_id: str):
                 "scores": {side.name: side.score for side in played.teams},
                 "players": [
                     {
-                        **member.model_dump(exclude={"id", "agents"}),
+                        **member.model_dump(exclude={"agents"}),
                         "agents": [agent.title for agent in member.agents],
                     }
                     for member in played.members
@@ -375,17 +395,37 @@ async def _get_event(redis_client, id: str):
     """An event's dates, location, prize pool, placements with prize money, teams, standings, and unplayed matches."""
     event = await events.get_event_by_id(id, redis_client)
     unplayed = [match for match in event.matches if match.status != constants.MatchStatus.COMPLETED]
+    # Standings and match rows have names only. Leave namesakes unlinked.
+    by_name: dict[str, dict[str, str]] = {}
+    for entrant in [*event.teams, *(prize.team for prize in event.prizes if prize.team)]:
+        name = entrant.name.strip().casefold()
+        identity = by_name.setdefault(name, {"id": entrant.id, "img": str(entrant.img)})
+        if identity.get("id") != entrant.id:
+            by_name[name] = {}
+
+    upcoming = [match.model_dump(mode="json", exclude={"status_label"}) for match in unplayed[:MAX_EVENT_UPCOMING]]
+    for match in upcoming:
+        for side in match["teams"]:
+            side.update(by_name.get(side["name"].strip().casefold(), {}))
+
     return {
-        **event.model_dump(mode="json", include={"id", "title", "subtitle", "dates", "prize", "location", "status"}),
+        **event.model_dump(mode="json", exclude={"prizes", "teams", "matches", "standings", "status_label"}),
         "placements": [
-            {"position": prize.position, "prize": prize.prize, "team": prize.team.name if prize.team else None}
+            {
+                "position": prize.position,
+                "prize": prize.prize,
+                "team": prize.team.name if prize.team else None,
+                "team_id": prize.team.id if prize.team else None,
+                "img": str(prize.team.img) if prize.team else None,
+            }
             for prize in event.prizes
         ],
-        "teams": [entrant.name for entrant in event.teams],
-        "standings": [row.model_dump(mode="json", exclude={"logo"}) for row in event.standings],
-        "unplayed_matches": [
-            match.model_dump(mode="json", exclude={"status_label"}) for match in unplayed[:MAX_EVENT_UPCOMING]
+        "teams": [entrant.model_dump(mode="json", include={"id", "name", "img"}) for entrant in event.teams],
+        "standings": [
+            {**row.model_dump(mode="json"), "team_id": by_name.get(row.team.strip().casefold(), {}).get("id")}
+            for row in event.standings
         ],
+        "unplayed_matches": upcoming,
         "unplayed_matches_truncated": len(unplayed) > MAX_EVENT_UPCOMING,
     }
 
@@ -407,20 +447,24 @@ async def _get_schedule(
         and (not event or event.lower() in f"{match.event} {match.series}".lower())
     ]
     shown = rows[: max(1, min(limit, MAX_SCHEDULED_MATCHES))]
+    schedule = await matches.with_broadcast_map(shown, redis_client) if redis_client is not None else shown
     return {
-        "matches": [match.model_dump(mode="json", exclude={"status_label"}) for match in shown],
+        "matches": [match.model_dump(mode="json", exclude={"status_label"}) for match in schedule],
         "truncated": len(rows) > len(shown),
     }
 
 
 async def _predict_match(team_a_id: str, team_b_id: str):
     """Win probabilities for a series and for a single map between two teams, with their head-to-head totals."""
+    if team_a_id == team_b_id:
+        return {"error": "Choose two distinct teams."}
     async with _ledger_session() as session:
         predicted = await team_rankings.predict(session, team_a_id, team_b_id)
+    fields = {"id", "name", "tag", "logo", "elo", "map_elo", "last_played_on"}
     return {
         "as_of": predicted.as_of.isoformat(),
-        "team_a": predicted.team_a.model_dump(mode="json", include={"id", "name", "elo", "map_elo", "last_played_on"}),
-        "team_b": predicted.team_b.model_dump(mode="json", include={"id", "name", "elo", "map_elo", "last_played_on"}),
+        "team_a": predicted.team_a.model_dump(mode="json", include=fields),
+        "team_b": predicted.team_b.model_dump(mode="json", include=fields),
         "series_win_probability": {
             "team_a": round(predicted.match.team_a, 3),
             "team_b": round(predicted.match.team_b, 3),

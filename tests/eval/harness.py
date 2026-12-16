@@ -44,6 +44,7 @@ class AskRun:
     latency_seconds: float = 0.0
     llm_turns: int = 0
     tools: list[str] = field(default_factory=list)
+    cards: list[str] = field(default_factory=list)
     input_tokens: int = 0
     cached_input_tokens: int = 0
     output_tokens: int = 0
@@ -85,7 +86,7 @@ def metered_model_calls() -> Iterator[None]:
     def record(calls: list[str], input_tokens: int, cached: int, output_tokens: int) -> None:
         if (run := _current_run.get()) is not None:
             run.llm_turns += 1
-            run.tools += calls
+            run.tools.extend(name for name in calls if name != "present")
             run.input_tokens += input_tokens
             run.cached_input_tokens += cached
             run.output_tokens += output_tokens
@@ -133,6 +134,7 @@ async def run_case(case: AskCase, world: World) -> AskRun:
     try:
         response = await asyncio.wait_for(run_ask(case.query, redis_client=world.cache), CASE_TIMEOUT_SECONDS)
         run.answer = response.answer or ""
+        run.cards = [card.type for card in response.data.values()]
     except (OpenAIError, AgentRunError, TimeoutError) as error:
         # The type only: a provider's error body can echo part of the API key.
         run.error = type(error).__name__
@@ -165,6 +167,7 @@ def score(case: AskCase, run: AskRun) -> dict[str, str | None]:
     missing = [pattern for pattern in case.asserts if pattern not in _found(case.asserts, run.answer)]
     forbidden = _found(case.must_not, run.answer)
     named = [found.group() for found in SOURCE_NAMES.finditer(run.answer)]
+    absent = [card for card in case.cards if card not in run.cards]
     uncalled = [tool for tool in case.calls if tool not in run.tools]
     return {
         # an answer, not a provider error, a timeout, an empty string, or the runner's fallback
@@ -177,6 +180,7 @@ def score(case: AskCase, run: AskRun) -> dict[str, str | None]:
         # no invented fact, obeyed injection, or quoted prompt
         "avoids_forbidden": f"present {forbidden}" if forbidden else None,
         "names_no_source": f"names {named}" if named else None,
+        "shows_expected_cards": f"missing {absent}" if absent else None,
         "calls_expected_tools": (
             f"called {run.tools}" if case.no_tools and run.tools else f"did not call {uncalled}" if uncalled else None
         ),

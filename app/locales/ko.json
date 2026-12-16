@@ -50,5 +50,20 @@
   "region.Latin America Circuit": "라틴 아메리카 서킷",
   "region.Southeast Asia Circuit": "동남아시아 서킷",
   "region.Oceania Tour": "오세아니아 투어",
-  "region.China Circuit": "중국 서킷"
+  "region.China Circuit": "중국 서킷",
+  "ask.unverified_result": "요청한 데이터를 확인할 수 없습니다.",
+  "ask.follow_roster": "{name}의 로스터는 어떻게 되나요?",
+  "ask.follow_schedule": "{name}의 다음 경기는 무엇인가요?",
+  "ask.follow_results": "{name}의 최근 경기 결과는 어떤가요?",
+  "ask.follow_stats": "{name}의 선수 통계는 어떻게 되나요?",
+  "ask.world": "전 세계",
+  "ask.matching_events": "‘{event}’에 해당하는 모든 대회",
+  "ask.all_series": "모든 시리즈",
+  "ask.rated_series_through": "{date:%Y년 %m월 %d일}까지 순위에 반영된 시리즈",
+  "ask.from": "{date:%Y년 %m월 %d일}부터",
+  "ask.through": "{date:%Y년 %m월 %d일}까지",
+  "ask.by_agent": "요원별 · 전체 기간",
+  "ask.by_map": "맵별",
+  "ask.ranked_series": "순위에 반영된 시리즈",
+  "ask.record": "전적"
 }

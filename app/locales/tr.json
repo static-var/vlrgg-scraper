@@ -50,5 +50,20 @@
   "region.Latin America Circuit": "Latin Amerika Ligi",
   "region.Southeast Asia Circuit": "Güneydoğu Asya Ligi",
   "region.Oceania Tour": "Okyanusya Turu",
-  "region.China Circuit": "Çin Ligi"
+  "region.China Circuit": "Çin Ligi",
+  "ask.unverified_result": "İstenen veriler doğrulanamadı.",
+  "ask.follow_roster": "{name} kadrosunda kimler var?",
+  "ask.follow_schedule": "{name} için sıradaki maç hangisi?",
+  "ask.follow_results": "{name} için son sonuçlar neler?",
+  "ask.follow_stats": "{name} için oyuncu istatistikleri neler?",
+  "ask.world": "Dünya",
+  "ask.matching_events": "“{event}” ile eşleşen tüm etkinlikler",
+  "ask.all_series": "Tüm seriler",
+  "ask.rated_series_through": "{date:%d.%m.%Y} tarihine kadar dereceli seriler",
+  "ask.from": "{date:%d.%m.%Y} tarihinden itibaren",
+  "ask.through": "{date:%d.%m.%Y} tarihine kadar",
+  "ask.by_agent": "Ajana göre · Tüm zamanlar",
+  "ask.by_map": "Haritaya göre",
+  "ask.ranked_series": "Dereceli seriler",
+  "ask.record": "Sonuçlar"
 }

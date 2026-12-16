@@ -1,6 +1,5 @@
 """Read-only queries over the match ledger for question answering. Never commits; the caller owns the transaction."""
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -20,6 +19,7 @@ class TeamCandidate:
     tag: str | None
     region: str | None
     country: str | None
+    img: str | None
     matches: int
     last_played_on: date | None
 
@@ -42,10 +42,14 @@ class TeamSeries:
     match_id: str
     played_on: date
     event: str
+    event_id: str
     stage: str | None
     opponent: str | None
     score: int | None
     opponent_score: int | None
+    opponent_id: str | None
+    opponent_tag: str | None
+    opponent_logo: str | None
 
 
 @dataclass(slots=True, frozen=True)
@@ -80,6 +84,12 @@ class EventSeries:
     team_b: str | None
     team_a_score: int | None
     team_b_score: int | None
+    team_a_id: str | None
+    team_b_id: str | None
+    team_a_tag: str | None
+    team_b_tag: str | None
+    team_a_logo: str | None
+    team_b_logo: str | None
 
 
 def _like(value: str) -> str:
@@ -159,6 +169,7 @@ async def find_teams(session: AsyncSession, term: str, limit: int) -> list[TeamC
             tag=team.tag,
             region=team.region or (elo.region if elo else None),
             country=team.country,
+            img=team.logo,
             matches=elo.matches if elo else 0,
             last_played_on=elo.last_played_on if elo else None,
         )
@@ -181,10 +192,14 @@ async def team_series(session: AsyncSession, team_id: str, criteria: SeriesFilte
             MatchRecord.id,
             MatchRecord.played_on,
             EventRecord.name,
+            EventRecord.id,
             MatchRecord.stage,
             opponent.name,
             case((is_a, MatchRecord.team_a_score), else_=MatchRecord.team_b_score),
             case((is_a, MatchRecord.team_b_score), else_=MatchRecord.team_a_score),
+            opponent.id,
+            opponent.tag,
+            opponent.logo,
         )
         .join(EventRecord, EventRecord.id == MatchRecord.event_id)
         .outerjoin(opponent, opponent.id == case((is_a, MatchRecord.team_b_id), else_=MatchRecord.team_a_id))
@@ -216,17 +231,9 @@ async def team_maps(session: AsyncSession, team_id: str, criteria: SeriesFilter)
     return [TeamMap(*row) for row in rows.all()]
 
 
-async def event_series(session: AsyncSession, event: str, stage: str | None, limit: int) -> list[EventSeries]:
-    """Read the completed series of every event whose name holds the given words, newest first.
-
-    :param session: Caller-owned database session.
-    :param event: Words of the event name.
-    :param stage: Words of the stage, or None for every stage.
-    :param limit: Maximum series to return.
-    :return: Series in the ledger's team order.
-    """
+def _series_query():
     team_a, team_b = aliased(Team), aliased(Team)
-    rows = await session.execute(
+    return (
         select(
             MatchRecord.id,
             EventRecord.id,
@@ -237,10 +244,30 @@ async def event_series(session: AsyncSession, event: str, stage: str | None, lim
             team_b.name,
             MatchRecord.team_a_score,
             MatchRecord.team_b_score,
+            team_a.id,
+            team_b.id,
+            team_a.tag,
+            team_b.tag,
+            team_a.logo,
+            team_b.logo,
         )
         .join(EventRecord, EventRecord.id == MatchRecord.event_id)
         .outerjoin(team_a, team_a.id == MatchRecord.team_a_id)
         .outerjoin(team_b, team_b.id == MatchRecord.team_b_id)
+    )
+
+
+async def event_series(session: AsyncSession, event: str, stage: str | None, limit: int) -> list[EventSeries]:
+    """Read the completed series of every event whose name holds the given words, newest first.
+
+    :param session: Caller-owned database session.
+    :param event: Words of the event name.
+    :param stage: Words of the stage, or None for every stage.
+    :param limit: Maximum series to return.
+    :return: Series in the ledger's team order.
+    """
+    rows = await session.execute(
+        _series_query()
         .where(*_event_conditions(event, stage))
         .order_by(MatchRecord.played_on.desc(), cast(MatchRecord.id, Integer).desc())
         .limit(limit)
@@ -255,26 +282,7 @@ async def series_maps(session: AsyncSession, match_id: str) -> tuple[EventSeries
     :param match_id: Series to read.
     :return: The series and its maps, scored in the series' team order; None for an unknown series.
     """
-    team_a, team_b = aliased(Team), aliased(Team)
-    row = (
-        await session.execute(
-            select(
-                MatchRecord.id,
-                EventRecord.id,
-                MatchRecord.played_on,
-                EventRecord.name,
-                MatchRecord.stage,
-                team_a.name,
-                team_b.name,
-                MatchRecord.team_a_score,
-                MatchRecord.team_b_score,
-            )
-            .join(EventRecord, EventRecord.id == MatchRecord.event_id)
-            .outerjoin(team_a, team_a.id == MatchRecord.team_a_id)
-            .outerjoin(team_b, team_b.id == MatchRecord.team_b_id)
-            .where(MatchRecord.id == match_id)
-        )
-    ).first()
+    row = (await session.execute(_series_query().where(MatchRecord.id == match_id))).first()
     if row is None:
         return None
     maps = await session.execute(
@@ -285,13 +293,3 @@ async def series_maps(session: AsyncSession, match_id: str) -> tuple[EventSeries
     return EventSeries(*row), [
         SeriesMap(number=index + 1, name=name, team_a_score=a, team_b_score=b) for index, name, a, b in maps.all()
     ]
-
-
-async def known_teams(session: AsyncSession, team_ids: Sequence[str]) -> set[str]:
-    """Find which of some team ids exist.
-
-    :param session: Caller-owned database session.
-    :param team_ids: Ids to look up.
-    :return: The ids that name a stored team.
-    """
-    return set(await session.scalars(select(Team.id).where(Team.id.in_(team_ids))))

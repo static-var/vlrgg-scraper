@@ -50,5 +50,20 @@
   "region.Latin America Circuit": "लैटिन अमेरिका सर्किट",
   "region.Southeast Asia Circuit": "दक्षिण-पूर्व एशिया सर्किट",
   "region.Oceania Tour": "ओशिनिया टूर",
-  "region.China Circuit": "चीन सर्किट"
+  "region.China Circuit": "चीन सर्किट",
+  "ask.unverified_result": "अनुरोधित डेटा की पुष्टि नहीं हो सकी।",
+  "ask.follow_roster": "{name} की टीम में कौन है?",
+  "ask.follow_schedule": "{name} का अगला मैच कौन सा है?",
+  "ask.follow_results": "{name} के हाल के नतीजे क्या हैं?",
+  "ask.follow_stats": "{name} के लिए खिलाड़ियों के आँकड़े क्या हैं?",
+  "ask.world": "विश्व",
+  "ask.matching_events": "‘{event}’ से मेल खाने वाले सभी इवेंट",
+  "ask.all_series": "सभी सीरीज़",
+  "ask.rated_series_through": "{date:%d/%m/%Y} तक की रैंक वाली सीरीज़",
+  "ask.from": "{date:%d/%m/%Y} से",
+  "ask.through": "{date:%d/%m/%Y} तक",
+  "ask.by_agent": "एजेंट के अनुसार · अब तक",
+  "ask.by_map": "मैप के अनुसार",
+  "ask.ranked_series": "रैंक वाली सीरीज़",
+  "ask.record": "रिकॉर्ड"
 }

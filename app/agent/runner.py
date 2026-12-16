@@ -3,14 +3,15 @@
 import logging
 from functools import cache
 
-from pydantic_ai import Agent, ModelRetry, RunContext, ToolCallPart, ToolDefinition, UsageLimits
+from pydantic_ai import Agent, RunContext, TextOutput, ToolCallPart, ToolDefinition, ToolOutput, UsageLimits
 from pydantic_ai.capabilities import Hooks
 from pydantic_ai.exceptions import ModelAPIError, SkipToolExecution, UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel, OpenAIResponsesModelSettings
 from pydantic_ai.providers.openai import OpenAIProvider
 
-from app.agent.guards import REJECTED_ANSWER, answer_problem
+from app.agent.evidence import enrich_teams
+from app.agent.presentation import plain_answer, present
 from app.agent.prompt import build_prompt
 from app.agent.tools import LIVE_TOOLS
 from app.agent.toolset import REDIS_TOOLS, AskDeps, toolset
@@ -28,11 +29,12 @@ STEP_LIMIT_ANSWER = "I couldn't complete that within the step limit."
 NO_ANSWER = "I wasn't able to produce an answer for that."
 
 hooks = Hooks[AskDeps]()
-agent = Agent(
+agent = Agent[AskDeps, AskResponse](
     deps_type=AskDeps,
+    output_type=[ToolOutput(present, name=present.__name__), TextOutput(plain_answer)],
     toolsets=[toolset],
     capabilities=[hooks],
-    # One rewrite of an answer that names a source; tool arguments the schema rejects go back to the model twice.
+    # One rewrite for content or reference errors, with a separate tool-argument budget.
     retries={"output": 1, "tools": 2},
 )
 
@@ -40,15 +42,6 @@ agent = Agent(
 @agent.instructions
 def _instructions() -> str:
     return build_prompt(ranking_date())
-
-
-@agent.output_validator
-def _check_answer(ctx: RunContext[AskDeps], answer: str) -> str:
-    if (problem := answer_problem(answer)) is None:
-        return answer
-    if ctx.retry >= ctx.max_retries:
-        return REJECTED_ANSWER
-    raise ModelRetry(problem)
 
 
 @hooks.on.prepare_tools
@@ -75,7 +68,8 @@ async def _run_tool(ctx: RunContext[AskDeps], *, call: ToolCallPart, tool_def: T
         deps.live_calls += 1
     deps.tool_calls += 1
     try:
-        return await handler(args)
+        result = await handler(args)
+        return deps.evidence.capture(call.tool_name, args, result)
     except TypeError, ValueError:  # arguments the tool rejects, or a page or cache entry it cannot read
         logger.warning("ask tool %s rejected its arguments or data", call.tool_name, exc_info=True)
         return {"error": "invalid arguments, or this data could not be read"}
@@ -119,22 +113,24 @@ async def run_ask(query: str, redis_client, model: Model | None = None) -> AskRe
             # the hooks force an answer inside the step limit; this only backstops them, plus one rewrite
             usage_limits=UsageLimits(request_limit=settings.LLM_MAX_STEPS + 1),
         )
-        answer = result.output
+        response = result.output
+        await enrich_teams(response.data, redis_client)
         trace = [
             {"tool": part.tool_name, "args": part.args_as_dict()}
             for message in result.all_messages()
             for part in message.parts
-            if isinstance(part, ToolCallPart)
+            if isinstance(part, ToolCallPart) and part.tool_name != present.__name__
         ]
     except UsageLimitExceeded:
-        answer = STEP_LIMIT_ANSWER
+        response = AskResponse(answer=STEP_LIMIT_ANSWER)
     except ModelAPIError as error:
         # The provider is down, rate-limited, or rejected the request: a 503, not a 500.
         logger.warning("ask model call failed: %s", type(error).__name__)
         raise ServiceUnavailableError("Answers are unavailable right now; try again later") from error
     except UnexpectedModelBehavior:
         logger.warning("ask model gave no usable answer", exc_info=True)
-        answer = NO_ANSWER
+        response = AskResponse(answer=NO_ANSWER)
     if settings.LLM_DEBUG:
-        return AskResponse(answer=answer, tools_used=trace, model=settings.LLM_MODEL)
-    return AskResponse(answer=answer)
+        response.tools_used = trace
+        response.model = settings.LLM_MODEL
+    return response

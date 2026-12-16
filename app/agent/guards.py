@@ -35,6 +35,8 @@ def answer_problem(answer: str) -> str | None:
     :param answer: The model's answer.
     :return: Feedback telling the model how to rewrite it, or None for an acceptable answer.
     """
+    if re.search(r"\br[1-9][0-9]*\b", answer) or answer.lstrip().startswith(("{", "[", "```")):
+        return "Write the answer without internal card references, JSON or code blocks."
     if SOURCE_NAMES.search(answer):
         return SOURCE_FEEDBACK
     if _PROMPT_RUNS & _runs(_words(answer)):

@@ -1,14 +1,16 @@
 """The /ask tools as a pydantic-ai toolset: each signature and docstring is the schema the model sees."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from pydantic_ai import FunctionToolset, RunContext
 from redis.asyncio import Redis
 
 from app.agent import tools
+from app.agent.evidence import Evidence
+from app.constants import AskTool
 
-REDIS_TOOLS = frozenset({"get_events", "get_matches"})
+REDIS_TOOLS = frozenset({AskTool.GET_EVENTS, AskTool.GET_MATCHES})
 
 
 @dataclass
@@ -18,6 +20,7 @@ class AskDeps:
     redis: Redis | None
     tool_calls: int = 0
     live_calls: int = 0
+    evidence: Evidence = field(default_factory=Evidence)
 
 
 toolset = FunctionToolset[AskDeps](docstring_format="sphinx", require_parameter_descriptions=False)
@@ -172,7 +175,7 @@ async def get_schedule(
 
 @toolset.tool_plain
 async def predict_match(team_a_id: str, team_b_id: str) -> dict:
-    """Estimated win probabilities between two teams by id, for a series and for a single map, from their current ratings, with their all-time head-to-head totals. Use for who is favored."""
+    """Estimated win probabilities between two distinct teams by id, for a series and for a single map, from their current ratings, with head-to-head totals for rated series only. Use for who is favored."""
     return await tools._predict_match(team_a_id, team_b_id)
 
 

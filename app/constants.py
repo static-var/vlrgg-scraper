@@ -120,6 +120,31 @@ class VideoPauseKind(StrEnum):
     PAUSE = "pause"
 
 
+ASK_TABLE_LIMIT = 50
+ASK_CATALOG = "urn:dev.staticvar.vlr:ask"
+A2UI_VERSION = "v0.9"
+
+
+class AskTool(StrEnum):
+    FIND_TEAM = "find_team"
+    TEAM_RECORD = "team_record"
+    EVENT_MATCHES = "event_matches"
+    GET_RANKINGS = "get_rankings"
+    GET_TEAM = "get_team"
+    SEARCH = "search"
+    GET_PLAYER = "get_player"
+    PLAYER_TENURE = "player_tenure"
+    GET_STANDINGS = "get_standings"
+    GET_NEWS = "get_news"
+    MATCH_DETAILS = "match_details"
+    MATCH_PLAYERS = "match_players"
+    GET_EVENT = "get_event"
+    GET_SCHEDULE = "get_schedule"
+    PREDICT_MATCH = "predict_match"
+    GET_EVENTS = "get_events"
+    GET_MATCHES = "get_matches"
+
+
 class MatchStatus(StrEnum):
     COMPLETED = "completed"
     ONGOING = "ongoing"

@@ -50,5 +50,20 @@
   "region.Latin America Circuit": "Латиноамериканский циркуит",
   "region.Southeast Asia Circuit": "Циркуит Юго-Восточной Азии",
   "region.Oceania Tour": "Тур Океании",
-  "region.China Circuit": "Китайский циркуит"
+  "region.China Circuit": "Китайский циркуит",
+  "ask.unverified_result": "Не удалось проверить запрошенные данные.",
+  "ask.follow_roster": "Кто входит в состав {name}?",
+  "ask.follow_schedule": "Какой следующий матч у {name}?",
+  "ask.follow_results": "Каковы последние результаты {name}?",
+  "ask.follow_stats": "Какова статистика игроков для {name}?",
+  "ask.world": "Весь мир",
+  "ask.matching_events": "Все турниры по запросу «{event}»",
+  "ask.all_series": "Все серии",
+  "ask.rated_series_through": "Рейтинговые серии по {date:%d.%m.%Y}",
+  "ask.from": "С {date:%d.%m.%Y}",
+  "ask.through": "По {date:%d.%m.%Y}",
+  "ask.by_agent": "По агентам · За всё время",
+  "ask.by_map": "По картам",
+  "ask.ranked_series": "Рейтинговые серии",
+  "ask.record": "Результаты"
 }

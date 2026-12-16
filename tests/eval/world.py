@@ -46,6 +46,10 @@ class FakeCache:
         """Read a key."""
         return self.values.get(key)
 
+    async def mget(self, keys: list[str]) -> list[bytes | None]:
+        """Read multiple keys in request order."""
+        return [self.values.get(key) for key in keys]
+
     async def set(self, key: str, value: str | bytes, ex: int | None = None) -> None:
         """Write a key; nothing expires within one run."""
         self.values[key] = value.encode() if isinstance(value, str) else value

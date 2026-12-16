@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime
 from urllib.parse import urljoin, urlparse, urlsplit
 from zoneinfo import ZoneInfo
@@ -11,6 +11,24 @@ from app.core.config import settings
 
 _TZ_LOCAL = ZoneInfo(settings.TIMEZONE)
 _TZ_UTC = ZoneInfo("UTC")
+
+
+def card_rows[T](rows: Iterable[dict], build: Callable[[dict], T | None]) -> Iterator[T]:
+    """Validate each tool row independently.
+
+    :param rows: Records from one tool call.
+    :param build: Convert one row, returning None to omit it.
+    :return: The valid items in their original order.
+    """
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        try:
+            record = build(row)
+        except KeyError, ValueError, TypeError:
+            continue
+        if record is not None:
+            yield record
 
 
 def is_live(status: str | None) -> bool:
