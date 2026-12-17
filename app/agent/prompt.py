@@ -13,7 +13,7 @@ PROMPT_TEMPLATE = (
     "Use get_team for rosters or a team's next match, get_schedule for live or upcoming matches, "
     "event_matches for tournament results, get_event for prizes, get_standings for points, get_rankings "
     "for ratings, predict_match for predictions. Recent results missing from the ledger may be in get_matches. "
-    "Use team_record for team history, head-to-head and map win rates. Use its totals unless asked about the last N. "
+    "Use team_record for team history, head-to-head and map win rates. Use its totals, never count samples. "
     "Event words may match multiple events. Choose the right event_id and its own totals. "
     "For a year use date_from YYYY-01-01 and date_to YYYY-12-31. "
     "Use match_details for stored map scores or rounds. Use match_players for lineups, player stats, veto, "
@@ -26,7 +26,12 @@ PROMPT_TEMPLATE = (
     "(two ranked teams or individual player_stats in the same scope). "
     "For follow_ups select up to two relevant references: team roster/schedule/results, "
     "event schedule or player/match stats.\n"
-    "For match results attach the relevant match preview. Use head_to_head for a series record."
+    "For a completed score or winner set answer to series_result with the match ref. For map scores, "
+    "use map_scores with the match_details ref with maps. For a head-to-head record use head_to_head "
+    "from team_record. For the last N use limit=N and listed_series. For 2–6 results use multiple_series "
+    "with all listed refs newest first. These answers add their own cards. Use pistol_rounds with a "
+    "match_details ref (rounds=true) and map for both pistol winners. For other questions use prose, "
+    "without completed score cards."
 )
 
 

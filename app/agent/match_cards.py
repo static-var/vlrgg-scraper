@@ -107,14 +107,14 @@ def _from_event(event: dict, row: dict) -> Match:
 
 
 def _ledger_maps(row: dict) -> list[MapScore]:
-    """Show stored maps only when their winners agree with the completed series.
+    """Validate stored maps against each available series total.
 
     :param row: Series and optional ordered map scores from the ledger.
     :return: Complete score list in series team order, or an empty list.
     """
     games = row.get("maps") or []
     a, b = row.get("team_a_score"), row.get("team_b_score")
-    if a is None or b is None or a == b or not 1 <= len(games) <= 7 or len(games) != a + b:
+    if not 1 <= len(games) <= 7:
         return []
 
     def score(game: dict) -> MapScore | None:
@@ -128,7 +128,10 @@ def _ledger_maps(row: dict) -> list[MapScore]:
     maps = list(card_rows(games, score))
     if len(maps) != len(games) or any(game.get("number") != i for i, game in enumerate(games, 1)):
         return []
-    if sum(game.left > game.right for game in maps) != a or (maps[-1].left > maps[-1].right) != (a > b):
+    wins = sum(game.left > game.right for game in maps)
+    if (a is not None and wins != a) or (b is not None and len(maps) - wins != b):
+        return []
+    if a is not None and b is not None and a != b and (maps[-1].left > maps[-1].right) != (a > b):
         return []
     return maps
 

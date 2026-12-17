@@ -10,6 +10,8 @@ from app import constants
 from app.agent.guards import REJECTED_ANSWER
 from app.agent.runner import run_ask
 from app.exceptions import ScrapingError
+from tests.eval import harness
+from tests.eval.cases import CASES
 from tests.eval.world import eval_world
 
 
@@ -204,6 +206,7 @@ async def test_generates_comparison_from_same_match_and_drops_unverified_pick_at
                 {"kind": "pair", "left": pick("player marteen"), "right": pick("player DaviH")},
                 {"kind": "prose"},
                 {"kind": "compare", "left": pick("player_stats marteen"), "right": pick("player_stats DaviH")},
+                {"kind": "card", "ref": pick("match 799377")},
                 {"kind": "card", "ref": "r999"},
             ],
         }
@@ -211,6 +214,7 @@ async def test_generates_comparison_from_same_match_and_drops_unverified_pick_at
 
     async with eval_world() as world:
         result = await run_ask("Compare marteen and DaviH", world.cache, FunctionModel(respond))
+    assert result.answer == "marteen had more kills on Abyss."
     assert result.kind == "generative" and result.answer_contains_spoilers
     left, right, comparison = result.data.values()
     assert left.type == right.type == "player"
@@ -236,3 +240,108 @@ async def test_filtered_team_record_allows_an_aggregate_answer_and_protects_it()
     record = _tool_returns(seen[-1])[0].content
     assert isinstance(record, dict) and record["result"]["series"]["played"] == 5
     assert result.answer == answer and result.answer_contains_spoilers and not result.data
+
+
+@pytest.mark.asyncio
+async def test_record_answers_meet_the_pinned_facts_even_with_a_one_match_sample():
+    # Score what the server actually returned, including when the trailing team was looked up first.
+    async with eval_world() as world:
+        cases = {case.id: case for case in CASES}
+        for case_id in ("prx_vs_vit", "sen_vs_loud"):
+            case = cases[case_id]
+            args = {**case.evidence[0].args, "limit": 1}
+            args["team_id"], args["opponent_id"] = args["opponent_id"], args["team_id"]
+            answer = {"kind": "head_to_head", "ref": "r1"}
+            model = _scripted([ToolCallPart("team_record", args)], [answer], [])
+            result = await run_ask(case.query, world.cache, model)
+            run = harness.AskRun(
+                answer=result.answer, tools=["team_record"], cards=[card.type for card in result.data.values()]
+            )
+            failures = {name: why for name, why in harness.score(case, run).items() if why}
+            assert not failures, (case.id, result.answer, failures)
+
+
+@pytest.mark.asyncio
+async def test_recent_form_uses_the_requested_matches_instead_of_the_all_time_record():
+    async with eval_world() as world:
+        cases = {case.id: case for case in CASES}
+        for case_id in ("tl_last_five", "ambiguous_prx"):
+            case = cases[case_id]
+            lookup, record = case.evidence
+            count = record.args["limit"]
+
+            def respond(messages, info, record=record, lookup=lookup):
+                returned = _tool_returns(messages)
+                if not returned:
+                    return ModelResponse(parts=[ToolCallPart(lookup.tool, lookup.args)])
+                if len(returned) == 1:
+                    return ModelResponse(parts=[ToolCallPart(record.tool, record.args)])
+                payload = returned[-1].content
+                assert isinstance(payload, dict)
+                refs = list(payload["available_cards"])
+                draft = {
+                    "answer": {"kind": "multiple_series", "refs": refs},
+                    "kind": "structured",
+                    "answer_contains_spoilers": False,
+                }
+                return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, draft)])
+
+            result = await run_ask(case.query, world.cache, FunctionModel(respond))
+            run = harness.AskRun(
+                answer=result.answer, tools=[lookup.tool, record.tool], cards=[c.type for c in result.data.values()]
+            )
+            assert not any(harness.score(case, run).values()), (case.id, result.answer)
+            assert run.cards == ["match"] * count
+
+
+@pytest.mark.asyncio
+async def test_stored_map_scores_answer_the_grand_final_question_without_a_match_page():
+    case = next(case for case in CASES if case.id == "gf_map_scores")
+    model = _scripted([ToolCallPart("match_details", case.evidence[0].args)], [{"kind": "map_scores", "ref": "r1"}], [])
+    async with eval_world() as world:
+        result = await run_ask(case.query, world.cache, model)
+        # The ledger has both map scores but no series total for this group match.
+        archived = await run_ask(
+            "What were the FULL SENSE vs Paper Rex map scores?",
+            world.cache,
+            _scripted(
+                [ToolCallPart("match_details", {"match_id": "29752"})], [{"kind": "map_scores", "ref": "r1"}], []
+            ),
+        )
+    assert archived.answer.splitlines() == ["Split · FULL SENSE 13–10 Paper Rex", "Ascent · FULL SENSE 10–13 Paper Rex"]
+    (game,) = archived.data.values()
+    assert game.type == "match" and game.team1.score is game.team2.score is None
+    assert result.answer.splitlines() == [
+        "Summit · LOUD 13–11 Team Vitality",
+        "Lotus · LOUD 8–13 Team Vitality",
+        "Sunset · LOUD 13–5 Team Vitality",
+        "Haven · LOUD 13–10 Team Vitality",
+    ]
+    (card,) = result.data.values()
+    assert card.type == "match"
+    assert card.id == "754737" and len(card.maps) == 4 and result.answer_contains_spoilers
+
+
+@pytest.mark.asyncio
+async def test_series_result_cannot_expose_serialized_model_output():
+    call = ToolCallPart("match_details", {"match_id": "754737"})
+    answer = {"kind": "series_result", "ref": "r1"}
+    async with eval_world() as world:
+        result = await run_ask("Who won Champions?", world.cache, _scripted([call], [json.dumps(answer)], []))
+    assert result.answer.startswith("LOUD 3–1 Team Vitality")
+    assert result.answer_contains_spoilers
+    (card,) = result.data.values()
+    assert card.type == "match" and card.id == "754737"
+
+
+@pytest.mark.asyncio
+async def test_pistol_rounds_use_recorded_rounds_instead_of_the_map_score():
+    call = ToolCallPart("match_details", {"match_id": "799377", "rounds": True})
+    answer = {"kind": "pistol_rounds", "ref": "r1", "map": "abyss"}
+    async with eval_world() as world:
+        seen = []
+        model = _scripted([call], [answer], seen, kind="structured", items=[{"kind": "card", "ref": "r1"}])
+        result = await run_ask("Who won the pistols on Abyss?", world.cache, model)
+    assert len(seen) == 2
+    assert result.answer == "Abyss · Pistol rounds · FNATIC 1–1 LOUD · Round 1 — FNATIC · Round 13 — LOUD"
+    assert result.answer_contains_spoilers
