@@ -95,6 +95,7 @@ class TeamRecord(BaseModel):
     maps: list[MapTally]
     matches: list[ledger_store.TeamSeries]
     matches_listed: int
+    listed_series: Tally
 
 
 class EventMatches(BaseModel):
@@ -189,6 +190,7 @@ async def _team_record(
         ],
         matches=listed,
         matches_listed=len(listed),
+        listed_series=_tally(listed),
     )
 
 

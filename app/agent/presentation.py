@@ -1,5 +1,6 @@
 """Compile a small, validated presentation plan into native A2UI catalog messages."""
 
+import json
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -7,6 +8,7 @@ from pydantic_ai import ModelRetry, RunContext
 
 from app import i18n
 from app.agent.guards import REJECTED_ANSWER, answer_problem
+from app.agent.results import HeadToHeadResult, PistolRounds, SeriesList, SeriesResult, requires_result, resolve_result
 from app.agent.stat_cards import comparison
 from app.agent.toolset import AskDeps
 from app.constants import MatchStatus
@@ -69,11 +71,18 @@ class Suggestion(BaseModel):
 
 class Draft(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    answer: Annotated[str, Field(min_length=1)]
+    answer: Annotated[str, Field(min_length=1)] | SeriesResult | SeriesList | HeadToHeadResult | PistolRounds
     answer_contains_spoilers: bool
     kind: Literal["structured", "generative", "text"]
     items: list[Selection | Duo | Explanation] = Field(default_factory=list, max_length=7)
     follow_ups: list[Suggestion] = Field(default_factory=list, max_length=2)
+
+    @field_validator("answer", mode="before")
+    @classmethod
+    def _decode_result(cls, value: object) -> object:
+        if isinstance(value, str) and value.lstrip().startswith("{"):
+            return json.loads(value)
+        return value
 
     @field_validator("items", mode="before")
     @classmethod
@@ -129,7 +138,20 @@ def present(ctx: RunContext[AskDeps], draft: Draft) -> AskResponse:
     evidence = ctx.deps.evidence.cards
     items = draft.items
     kind = draft.kind
-    answer = draft.answer
+    results: dict[str, Match | HeadToHead] = {}
+    if isinstance(draft.answer, str):
+        answer = draft.answer
+    else:
+        try:
+            answer, results = resolve_result(draft.answer, ctx.deps.evidence)
+        except ModelRetry:
+            if retry:
+                raise
+            return AskResponse(answer=i18n.label("ask", "unverified_result"))
+        if results:
+            items = [*(Selection(kind="card", ref=ref) for ref in results), *items]
+            if kind == "text":
+                kind = "structured"
     if problem := answer_problem(answer):
         if retry:
             raise ModelRetry(problem)
@@ -147,11 +169,23 @@ def present(ctx: RunContext[AskDeps], draft: Draft) -> AskResponse:
             if kind == "generative" and "prose" not in children:
                 children.append("prose")
             continue
-        chosen = _resolve(item, evidence)
-        if any(
-            isinstance(card, Match) and card.id in completed and card.status != MatchStatus.COMPLETED for card in chosen
-        ):
-            continue
+        if isinstance(item, Selection) and item.ref in results:
+            chosen = [results[item.ref]]
+        else:
+            chosen = _resolve(item, evidence)
+            if any(
+                isinstance(card, Match) and card.id in completed and card.status != MatchStatus.COMPLETED
+                for card in chosen
+            ):
+                continue
+            if any(requires_result(card) for card in chosen):
+                if isinstance(draft.answer, str) and retry:
+                    raise ModelRetry(
+                        "Use series_result for one match, map_scores for its maps, multiple_series for several "
+                        "matches or head_to_head for a record. "
+                        "For other answers omit these cards and choose relevant statistics instead."
+                    )
+                continue
         if not chosen or (len(chosen) == 2 and kind != "generative"):
             if retry:
                 raise ModelRetry(
@@ -181,7 +215,7 @@ def present(ctx: RunContext[AskDeps], draft: Draft) -> AskResponse:
         else:
             children.extend(ids)
 
-    spoiler = draft.answer_contains_spoilers or ctx.deps.evidence.contains_spoilers
+    spoiler = draft.answer_contains_spoilers or bool(results) or ctx.deps.evidence.contains_spoilers
     components.append(Prose())
     if "prose" not in children:
         children.append("prose")

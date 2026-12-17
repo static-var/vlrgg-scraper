@@ -9,6 +9,7 @@ from pydantic_core import to_jsonable_python
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from app import i18n
 from app.agent.match_cards import match_cards
 from app.agent.profile_cards import profile_cards
 from app.agent.stat_cards import stat_cards
@@ -101,9 +102,31 @@ def _exposes_results(tool: str, records: Any) -> bool:
             return False
 
 
+def _pistol_tallies(match: Match, games: list[dict]) -> dict[str, str]:
+    """Count only the opening round of each regulation half, by recorded team name."""
+    left, right = match.team1.name, match.team2.name
+    tallies = {}
+    for game in games:
+        if not isinstance(game, dict) or not isinstance(game.get("map"), str):
+            continue
+        winners = {
+            row["number"]: row.get("winner")
+            for row in game.get("rounds") or []
+            if isinstance(row, dict) and row.get("number") in (1, 13)
+        }
+        if len(winners) == 2 and left != right and all(name in (left, right) for name in winners.values()):
+            wins = sum(name == left for name in winners.values())
+            order = i18n.label("ask", "pistol_winners").format(first=winners[1], second=winners[13])
+            tallies[game["map"]] = f"{left} {wins}–{2 - wins} {right} · {order}"
+    return tallies
+
+
 @dataclass
 class Evidence:
     cards: dict[str, Card] = field(default_factory=dict)
+    named_maps: set[str] = field(default_factory=set)
+    pistols: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict)
+    recent: dict[frozenset[str], str] = field(default_factory=dict)
     contains_spoilers: bool = False
 
     def capture(self, tool: str, args: dict, result: Any) -> Any:
@@ -124,13 +147,34 @@ class Evidence:
                 for card in build(tool, args, records):
                     handle = f"r{len(self.cards) + 1}"
                     self.cards[handle] = card
+                    if isinstance(card, Match) and tool == AskTool.MATCH_PLAYERS and card.maps:
+                        self.named_maps.add(handle)
+                    if isinstance(card, Match) and tool == AskTool.MATCH_DETAILS:
+                        games = records.get("rounds_by_map") or []
+                        for name, tally in _pistol_tallies(card, games).items():
+                            self.pistols[handle, name.strip().casefold()] = (name.strip(), tally)
                     self.contains_spoilers |= card.spoiler
                     choices[handle] = f"{card.type} {_label(card)}"
             except ValueError, TypeError, KeyError, AttributeError, IndexError:
                 logger.warning("Cannot build %s evidence for %s", build.__name__, tool, exc_info=True)
+        if tool == AskTool.TEAM_RECORD and not records.get("opponent"):
+            self._team_records(records, choices)
         if not choices:
             return result
         return {"result": records, "available_cards": choices}
+
+    def _team_records(self, records: dict, choices: dict[str, str]) -> None:
+        team = (records.get("team") or {}).get("name")
+        if not team:
+            return
+        listed = records.get("listed_series")
+        if not listed or listed["played"] < 2 or listed["unscored"]:
+            return
+        won, lost = listed["won"], listed["lost"]
+        refs = frozenset(ref for ref in choices if isinstance(self.cards[ref], Match))
+        if len(refs) == listed["played"]:
+            played = i18n.label("ask", "played").format(count=len(refs))
+            self.recent[refs] = f"{team} · {played} · {i18n.label('ask', 'record')} {won}–{lost}"
 
 
 async def _cached_sides(cards: dict[str, Card], redis: Redis) -> None:
